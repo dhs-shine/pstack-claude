@@ -193,3 +193,31 @@ test("ignores inherited Git context overrides when finding source and target", (
   assert.equal(child.status, 0, child.stderr);
   assert.equal(JSON.parse(child.stdout).revision, r.revision);
 }));
+
+
+test("foreign companion files are not inherited, overwritten or removed", () => fixture(({ target, ok, bad }) => {
+  const r = ok(target, "install", "codex");
+  const foreign = join(r.entry, "../instructions.md");
+  writeFileSync(foreign, "user instructions\n");
+  for (const args of [["install", "codex"], ["status", "codex"], ["uninstall", "codex"], ["resolve", "codex", r.revision, target]]) {
+    assert.match(bad(target, ...args), /Foreign skill content preserved/);
+  }
+  assert.equal(readFileSync(foreign, "utf8"), "user instructions\n");
+  unlinkSync(foreign);
+  ok(target, "uninstall", "codex");
+  ok(target, "install", "codex");
+}));
+
+test("unexpected nested and redirected skill contents fail closed", () => fixture(({ target, other, ok, bad }) => {
+  const r = ok(target, "install", "antigravity-vscode");
+  const nested = join(r.entry, "../scripts");
+  mkdirSync(nested);
+  writeFileSync(join(nested, "extra.mjs"), "// user file\n");
+  assert.match(bad(target, "resolve", "antigravity-vscode", r.revision, target), /Foreign skill content preserved/);
+  rmSync(nested, { recursive: true });
+  symlinkSync(other, nested, "dir");
+  assert.match(bad(target, "status", "antigravity-vscode"), /Foreign skill content preserved/);
+  unlinkSync(nested);
+  mkdirSync(join(target, ".pstack-entry-lock"));
+  assert.match(bad(target, "status", "antigravity-vscode"), /registration is locked/);
+}));

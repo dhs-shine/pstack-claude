@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -107,7 +107,30 @@ function assertNoLocalCollision(project, client) {
   }
 }
 
+// Do not silently inherit companion instructions or executables in a managed skill.
+// Empty directories left by an uninstall are harmless; every file must be owned.
+function assertSkillContents(project, files) {
+  const skill = [...files.keys()].find(path => path.endsWith("/SKILL.md"));
+  if (!skill) return;
+  const root = dirname(skill);
+  checkedPath(project, skill);
+  const allowed = new Set(files.keys());
+  function walk(relative) {
+    const info = stat(join(project, relative));
+    if (!info) return;
+    if (!info.isDirectory()) fail("Existing non-directory preserved: " + relative);
+    for (const name of readdirSync(join(project, relative))) {
+      const child = relative + "/" + name;
+      const item = stat(join(project, child));
+      if (item?.isDirectory() && [...allowed].some(path => path.startsWith(child + "/"))) walk(child);
+      else if (!allowed.has(child) || !item?.isFile()) fail("Foreign skill content preserved: " + child);
+    }
+  }
+  walk(root);
+}
+
 function inspect(project, files) {
+  assertSkillContents(project, files);
   const entries = [];
   for (const [relative, content] of files) {
     const entry = checkedPath(project, relative);
@@ -159,6 +182,7 @@ function manage([action, client, cwd = ".", ...extra]) {
   const revision = git(source, ["rev-parse", "HEAD"]);
   const files = registration(client, project, revision);
   if (action === "status") {
+    if (stat(join(project, ".pstack-entry-lock"))) fail("Project registration is locked; retry after the operation completes");
     assertNoLocalCollision(project, client);
     const installed = inspect(project, files).every(e => e.exists);
     return { ...checkout(revision), entry, installed, changed: false };
