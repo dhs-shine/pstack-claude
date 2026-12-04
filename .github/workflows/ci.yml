@@ -56,6 +56,11 @@ jobs:
       - name: Tool and invariant fixture tests
         if: ${{ !cancelled() }}
         run: bun test tests/
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Project entry Git fixture tests (Node)
+        run: node --test tests/project-entry.test.mjs
 
   windows-hooks:
     name: Windows session hooks
@@ -194,6 +199,39 @@ jobs:
                 echo "::warning file=$path::Upstream skill file changed. An edit that departs from upstream needs an entry in tools/forks.json."
               fi
             done
+
+      # Temporary, own-fork-only migration preview. Remove after the sync lands.
+      - name: Preview official P-stack 0.15.51 migration
+        if: ${{ !cancelled() && github.repository == 'dhs-shine/pstack-claude' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/aap-compatibility' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          target=aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb
+          output="$RUNNER_TEMP/aap-sync-preview"
+          mkdir -p "$output"
+          git rev-parse HEAD > "$output/preview-base.txt"
+          printf '%s\n' "$target" > "$output/target.txt"
+          bun tools/sync.mjs pstack "$target" --dry-run 2>&1 | tee "$output/dry-run.txt"
+          # Work only in the job's disposable checkout; no push or token write.
+          capture() {
+            git add -N -- plugins/pstack tools/upstream.json
+            git diff --binary -- plugins/pstack tools/upstream.json > "$output/port.patch"
+            git diff --stat -- plugins/pstack tools/upstream.json > "$output/diff-stat.txt"
+          }
+          trap capture EXIT
+          bun tools/sync.mjs pstack "$target" 2>&1 | tee "$output/sync.txt"
+          bun tools/generate.mjs 2>&1 | tee "$output/generate.txt"
+          bun tools/generate.mjs --check
+          bun tools/sync.mjs --check-rules
+          # The patch is a review artifact, not an accepted upgrade.
+      - name: Preserve upstream migration preview
+        if: ${{ !cancelled() && github.repository == 'dhs-shine/pstack-claude' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/aap-compatibility' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aap-sync-preview
+          path: ${{ runner.temp }}/aap-sync-preview/
+          if-no-files-found: error
+          retention-days: 7
 
   skills-only:
     name: Skills-only install
