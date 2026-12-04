@@ -1,6 +1,12 @@
 {
   "substitutions": [
     {
+      "pattern": "`.cursor/rules/**`, `.cursor/skills/**`",
+      "files": "^skills/no-prose/SKILL\\.md$",
+      "replacement": "the project `rules/` and `skills/` trees under Cursor's hidden `.cursor` directory",
+      "rationale": "Cursor files are audit inputs here, not instructions for the host to load"
+    },
+    {
       "pattern": "`/deslop` from the `cursor-team-kit` plugin",
       "replacement": "`/deslop`",
       "rationale": "the port ships deslop as one of its own skills"
