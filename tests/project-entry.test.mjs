@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,4 +60,56 @@ test("preserves user configuration and refuses redirected paths", () => fixture(
   assert.equal(readFileSync(r.entry, "utf8"), "user command\n");
   symlinkSync(other, join(target, ".agent"), "dir");
   assert.match(bad(target, "install", "antigravity-vscode"), /non-directory preserved/);
+}));
+
+
+test("checks committed bytes even when Git status hides a changed file", () => fixture(({ source, target, router, ok, bad }) => {
+  const r = ok(target, "install", "kilo");
+  const relative = "plugins/pstack/skills/poteto-mode/SKILL.md";
+  git(source, "update-index", "--assume-unchanged", relative);
+  writeFileSync(router, "hidden modification\n");
+  assert.equal(git(source, "status", "--porcelain"), "");
+  assert.match(bad(target, "resolve", r.revision, target), /Modified workflow blob/);
+  git(source, "update-index", "--no-assume-unchanged", relative);
+  writeFileSync(router, "# Router\n");
+  git(source, "update-index", "--skip-worktree", relative);
+  writeFileSync(router, "hidden sparse modification\n");
+  assert.equal(git(source, "status", "--porcelain"), "");
+  assert.match(bad(target, "resolve", r.revision, target), /Modified workflow blob/);
+}));
+
+test("rejects changed mode and redirected committed files even with hidden status", () => fixture(({ source, target, router, ok, bad }) => {
+  const r = ok(target, "install", "kilo");
+  const relative = "plugins/pstack/skills/poteto-mode/SKILL.md";
+  git(source, "update-index", "--assume-unchanged", relative);
+  chmodSync(router, 0o755);
+  assert.match(bad(target, "resolve", r.revision, target), /Modified or redirected workflow file/);
+  unlinkSync(router);
+  const replacement = join(source, "replacement");
+  writeFileSync(replacement, "# Router\n");
+  symlinkSync(replacement, router);
+  assert.match(bad(target, "resolve", r.revision, target), /Modified or redirected workflow file|modified or extra/);
+}));
+
+test("linked worktrees stay independent and a pinned revision can be restored", () => fixture(({ source, target, ok, bad }) => {
+  const linked = join(target, "..", "linked");
+  git(target, "worktree", "add", "--detach", linked, "HEAD");
+  const r = ok(target, "install", "kilo");
+  assert.equal(ok(linked, "status", "kilo").installed, false);
+  assert.match(bad(linked, "resolve", r.revision, target), /Wrong project/);
+  const next = join(source, "..", "port-next");
+  git(source, "worktree", "add", "--detach", next, "HEAD");
+  const nextRouter = join(next, "plugins/pstack/skills/poteto-mode/SKILL.md");
+  writeFileSync(nextRouter, "# Next router\n");
+  git(next, "add", ".");
+  git(next, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "next");
+  const nextCli = join(next, "tools/project-entry.mjs");
+  const runNext = (...args) => spawnSync(process.execPath, [nextCli, ...args], { cwd: target, encoding: "utf8" });
+  assert.equal(runNext("install", "kilo").status, 1);
+  ok(target, "uninstall", "kilo");
+  const installed = runNext("install", "kilo");
+  assert.equal(installed.status, 0, installed.stderr);
+  assert.notEqual(JSON.parse(installed.stdout).revision, r.revision);
+  assert.equal(runNext("uninstall", "kilo").status, 0);
+  assert.equal(ok(target, "install", "kilo").revision, r.revision);
 }));

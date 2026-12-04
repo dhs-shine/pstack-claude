@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,20 +11,47 @@ const paths = {
   "antigravity-vscode": ".agent/skills/poteto-mode/SKILL.md",
 };
 const usage = "Usage: node tools/project-entry.mjs install|status|uninstall kilo|antigravity-vscode [worktree] | resolve <revision> <worktree>";
-const git = (cwd, args) => execFileSync("git", ["--no-replace-objects", "-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const gitRaw = (cwd, args) => execFileSync("git", ["--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 });
+const git = (cwd, args) => gitRaw(cwd, args).trim();
 const rootOf = cwd => realpathSync(git(cwd, ["rev-parse", "--show-toplevel"]));
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 const stat = path => lstatSync(path, { throwIfNoEntry: false });
 
 function fail(message) { throw new Error(message); }
 
+const workflowPaths = ["plugins/pstack", "tools/upstream.json", "tools/project-entry.mjs"];
+
+function verifyWorkflow(revision) {
+  const entries = gitRaw(source, ["ls-tree", "-r", "-z", revision, "--", ...workflowPaths]);
+  for (const entry of entries.split("\0").filter(Boolean)) {
+    const match = /^(100644|100755) blob ([0-9a-f]{40})\t([^\0]+)$/.exec(entry);
+    if (!match) fail("Unsupported workflow Git tree entry");
+    const [, mode, expected, relative] = match;
+    const parts = relative.split("/");
+    let path = source;
+    for (const part of parts.slice(0, -1)) {
+      path = join(path, part);
+      if (!stat(path)?.isDirectory()) fail("Modified or redirected workflow directory: " + relative);
+    }
+    path = join(path, parts.at(-1));
+    const info = stat(path);
+    if (!info?.isFile() || Boolean(info.mode & 0o111) !== (mode === "100755")) {
+      fail("Modified or redirected workflow file: " + relative);
+    }
+    const bytes = readFileSync(path);
+    const actual = createHash("sha1").update("blob " + bytes.length + "\0").update(bytes).digest("hex");
+    if (actual !== expected) fail("Modified workflow blob: " + relative);
+  }
+}
+
 function checkout(revision) {
   if (rootOf(source) !== source || !/^[0-9a-f]{40}$/.test(revision) || git(source, ["rev-parse", "HEAD"]) !== revision) {
     fail("Port checkout revision differs; use the pinned checkout");
   }
-  if (git(source, ["status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching", "--", "plugins/pstack", "tools/upstream.json", "tools/project-entry.mjs"])) {
+  if (git(source, ["status", "--porcelain=v1", "--untracked-files=all", "--ignored=matching", "--", ...workflowPaths])) {
     fail("Port workflow checkout contains modified or extra files");
   }
+  verifyWorkflow(revision);
   const skill = join(source, "plugins/pstack/skills/poteto-mode/SKILL.md");
   if (!stat(skill)?.isFile()) fail("Missing port router");
   const upstream = JSON.parse(readFileSync(join(source, "tools/upstream.json"), "utf8")).components.pstack.sha;
