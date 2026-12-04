@@ -59,6 +59,21 @@ For native plugin installations, the port's existing `PSTACK_SESSION_HOOK=off` o
 
 Actual Node 22.16.0/Git fixtures: 9/9 passed, including four registration targets, linked worktree isolation, Git index flags, symlink/mode refusal, Codex policy file, AGY manifest, conflict/partial/lock rejection and atomic pointer switch/rollback. Tested remote blobs: `f82e7d5bb00328227045053e82a5ef08141cb92c`, `d2cda052451cfb9a5a5821e7af54d9065f5fc23c`. This does not establish actual native skill discovery or non-activation, Windows behavior, release artifact parity, concurrent external edits or whole-port CI.
 
+### Active-entry resolution and package acceptance
+
+The second registration format adds the client to the resolve command. A new wrapper must still match the active registration's exact bytes and metadata when resolved; a cached wrapper using this format is refused after uninstall or switch, and an in-progress registration lock is refused. Git queries remove inherited GIT_* variables so the source and target cannot accidentally resolve another worktree. This is an entry-time check, not a sandbox or revocation of instructions already read by an agent. Pre-existing wrappers from earlier experimental commits use the old resolve command and cannot be retroactively revoked; uninstall with the original checkout and reinstall the new format. Project entries are POSIX-only. Actual Node/Git tests: 11/11 passed, tested blobs a89208cc968826c7ecf9682bfbb038268acc73b7 and 88caa73053cc9fce409b457178139e703199c0ab.
+
+The upstream `open-pstack` installer is a machine-level installer. Its native registry hardcodes michael-denyer/pstack-claude for Codex, Claude, Pi, OpenCode and other remote install commands; invoking that installer is not a pinned installation of this fork. Preserve those community commands and use the project-entry tool for the fork's explicit project-local path. Do not change the npm package name, release version, marketplace, provider configuration or global installation as a side effect. The existing stagePlugin function is reused for packaging verification, not duplicated or repurposed as a global installer. Distribution of this fork as a separate package or native marketplace requires an explicit release identity and acceptance decision.
+
+New offline package gate, from a trusted checkout:
+
+```sh
+node --test tests/project-package.test.mjs
+PSTACK_PACKAGE_FULL=1 node --test tests/project-package.test.mjs
+```
+
+The first test copies the existing package.json, prepack stage.mjs and bundle.mjs into a disposable synthetic repository, runs real offline npm pack with an isolated npm home/config, extracts the resulting package, compares exact plugin path/blob/mode sets (including binary bytes and executable scripts), verifies dependency exclusion, and uses the existing AGY stagePlugin exclusion of agents. The second gate archives the committed source, compares it to the Git tree, runs the same pack and checks every committed plugin file plus staged AGY tree. It requires Git, Node, npm and tar, no model calls, and never installs or publishes a package. Both modes passed on synthetic repositories using Node 22.16.0, npm 10.9.2 and Git 2.47.3; the tested packaging sources matched remote blob hashes. The full fork tree currently has 688 plugin files / 4,628,306 bytes in Git metadata, but has not been packaged in this environment. Full release parity is therefore pending. The tests prove byte/mode staging behavior, not native plugin activation or compatibility.
+
 ## Upstream 0.15.51 preflight (partial)
 
 Used the existing sync.mjs parseSubstitutions/applySubstitutions/denylistHits functions from the exact port source, in an isolated JS evaluator, on six official target files. Before generator stamping:

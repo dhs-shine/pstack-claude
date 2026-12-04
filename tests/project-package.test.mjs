@@ -77,7 +77,7 @@ function fixture(root) {
   return checkout;
 }
 
-test("existing prepack and native staging preserve fixture bytes and executable modes", { skip: !posix }, () => scratch(root => {
+test("existing prepack and native staging preserve fixture bytes and executable modes", { skip: !posix, timeout: 30000 }, () => scratch(root => {
   const checkout = fixture(root);
   const plugin = join(checkout, "plugins/pstack");
   const packed = pack(root, checkout);
@@ -92,7 +92,7 @@ test("existing prepack and native staging preserve fixture bytes and executable 
 
 // Explicit full-checkout gate: package committed source in a disposable archive,
 // not the operator's working directory. Never publishes or installs a harness.
-test("full npm package plugin matches the committed Git tree", { skip: !posix || process.env.PSTACK_PACKAGE_FULL !== "1" }, () => scratch(root => {
+test("full npm package plugin matches the committed Git tree", { skip: !posix || process.env.PSTACK_PACKAGE_FULL !== "1", timeout: 120000 }, () => scratch(root => {
   const revision = run(repo, "git", ["rev-parse", "HEAD"]).trim();
   const expected = Object.create(null);
   for (const line of run(repo, "git", ["ls-tree", "-r", "-z", revision, "--", "plugins/pstack"]).split("\0").filter(Boolean)) {
