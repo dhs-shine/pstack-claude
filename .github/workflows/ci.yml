@@ -56,10 +56,13 @@ jobs:
       - name: Tool and invariant fixture tests
         if: ${{ !cancelled() }}
         run: bun test tests/
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Set up Node for project entry fixtures
+        if: ${{ !cancelled() }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
       - name: Project entry Git fixture tests (Node)
+        if: ${{ !cancelled() }}
         run: node --test tests/project-entry.test.mjs
 
   windows-hooks:
