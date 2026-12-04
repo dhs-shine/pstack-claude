@@ -27,32 +27,64 @@ node --test tests/project-entry.test.mjs
 
 Follow the contribution guide for change fragments, nested tool dependencies, CI and release checks. If the community upstream publishes the full sync first, integrate that reviewed commit rather than maintaining a second translation. No new release number or pin has been published in this increment.
 
-## First compatibility increment: local explicit entries
+## Project-local explicit entries
 
-The port's native Codex/agy CLI plugins, model mapping, installer, resume.mjs and Autopilot remain the implementation to reuse. The old fork's project-local Kilo and Antigravity VS Code discovery paths are not supplied by this port. The new port-only tool registers **one explicit entry**, pointing at a separate clean, pinned port checkout; it does not copy the skill tree, register a global plugin, add a model sheet, install hooks or change ADC credentials. It uses the old fork's tested discovery paths and non-overwriting publication pattern. The port router and playbooks remain authoritative. AGY IDE uses the existing agy mapping only where actual capabilities match.
+The port's native Codex/agy CLI plugins, model mapping, installer, resume.mjs and Autopilot remain the implementation to reuse. The old fork's project-local discovery paths and explicit-only registration are preserved for Codex CLI/editor, AGY CLI/editor and Kilo. The new port-only tool registers **one explicit entry**, pointing at a separate clean, pinned port checkout; it does not copy the skill tree, register a global plugin, add a model sheet, install hooks or change ADC credentials. It uses the old fork's tested discovery paths and non-overwriting publication pattern. The port router and playbooks remain authoritative. AGY IDE uses the existing agy mapping only where actual capabilities match.
 
 From a dedicated port checkout at a committed revision (POSIX shell, Node 22+ and Git):
 
 ```sh
+node tools/project-entry.mjs install codex /path/to/project
 node tools/project-entry.mjs install kilo /path/to/project
-node tools/project-entry.mjs install antigravity-vscode /path/to/project
+# Choose one AGY registration per worktree until live coexistence is proven.
+node tools/project-entry.mjs install antigravity /path/to/project
+# Or: node tools/project-entry.mjs install antigravity-vscode /path/to/project
 node tools/project-entry.mjs status kilo /path/to/project
 node tools/project-entry.mjs uninstall kilo /path/to/project
 ```
 
-Use /poteto-mode explicitly in the target client. Keep the port checkout at the recorded SHA, and keep generated project entries out of Git. To switch revisions, uninstall using the original checkout/revision, then register from a separate new pinned checkout; the old entry is not overwritten. This is a minimal entry mechanism, not the full old bundle manager, an atomic upgrade/rollback manager or a hardened OS sandbox. The resolve command checks actual project root, recorded port HEAD and tracked/untracked/ignored workflow status, not a cryptographic digest of every file or an adversarial local filesystem. Do not run it from a mutable or untrusted source checkout. Existing native installations and hook settings are not modified; a global native plugin may still inject routing. Before acceptance, use a clean client profile or explicitly disable routing with the port's supported settings and verify the ordinary-request negative case. Do not register two competing entries of the same skill.
+Use `$poteto-mode` in Codex and `/poteto-mode` in AGY or Kilo explicitly. Keep the port checkout at the recorded SHA and keep generated entries out of Git. For Codex, the project entry includes `agents/openai.yaml` with `allow_implicit_invocation: false`; for AGY CLI, a project `.agents/skills.json` points only to the pinned wrapper in `.pstack-entry/antigravity/poteto-mode`. An existing foreign manifest is preserved, not merged. Known alternative registrations, partial registrations and a competing local operation are rejected. An interrupted operation can leave a lock or partial files; inspect them manually before retrying. The tool does not change global configuration or detect every possible native plugin/skill already loaded by the client.
 
-The fixture tests use real Git temporary repositories and Node 22.16.0: 3/3 passed for per-project install/status/remove, wrong checkout and modified source refusal, preservation of user entries and symlink parent rejection. The remote code/test blobs matched the locally tested Git hashes (4aac216 and 577876c). This does not establish live Kilo/Vertex or AGY IDE execution, actual linked-worktree concurrency, Windows compatibility, full CI or native plugin collision behavior.
+With the clients idle, prepare a separate trusted clean checkout of the desired revision, then use its tool to switch from the previous one:
+
+```sh
+node /path/to/new-port/tools/project-entry.mjs switch codex /path/to/project /path/to/old-port
+# Rollback: reverse the two checkout locations.
+node /path/to/old-port/tools/project-entry.mjs switch codex /path/to/project /path/to/new-port
+```
+
+The switch checks exact old registration bytes and unchanged discovery metadata, verifies the new checkout, and renames only the main wrapper within its directory. Cooperating installers use a project-local lock. This is atomic for one entry, not a multi-client or crash-durable release transaction; an adversarial concurrent editor is outside its trust boundary. Registrations from a different template generation require explicit uninstall using the original checkout, then reinstall. The installer does not modify Git ignore files, provider settings, native plugin manifests, or hooks. The source check compares committed workflow bytes/modes with Git blobs even when index flags hide changes. Use a dedicated trusted checkout without ignored dependency/generated files under the plugin tree; packaged releases and dependency staging parity remain separate acceptance work.
+
+For native plugin installations, the port's existing `PSTACK_SESSION_HOOK=off` or model-sheet `session hook: off` setting disables automatic routing injection; this does not itself guarantee the skill is never selected implicitly. Do not install competing native and project entries in the same host profile. Verify actual ordinary-request and explicit-invocation behavior for each CLI/IDE, without changing existing permissions. For a clean profile, use native configuration documented by that client, not a newly invented runner.
+
+Actual Node 22.16.0/Git fixtures: 9/9 passed, including four registration targets, linked worktree isolation, Git index flags, symlink/mode refusal, Codex policy file, AGY manifest, conflict/partial/lock rejection and atomic pointer switch/rollback. Tested remote blobs: `f82e7d5bb00328227045053e82a5ef08141cb92c`, `d2cda052451cfb9a5a5821e7af54d9065f5fc23c`. This does not establish actual native skill discovery or non-activation, Windows behavior, release artifact parity, concurrent external edits or whole-port CI.
+
+## Upstream 0.15.51 preflight (partial)
+
+Used the existing sync.mjs parseSubstitutions/applySubstitutions/denylistHits functions from the exact port source, in an isolated JS evaluator, on six official target files. Before generator stamping:
+
+| Target path under pstack | Existing substitutions | Denylist hits |
+| --- | ---: | --- |
+| skills/no-prose/SKILL.md | 1 | 1: .cursor/rules path |
+| skills/poteto-mode/playbooks/eval.md | 4 | 0 |
+| skills/poteto-help/SKILL.md | 6 | 1: Cursor documentation URL |
+| skills/poteto-help/references/recipes.md | 1 | 0 |
+| skills/statechart/SKILL.md | 0 | 0 |
+| skills/statechart/references/render.md | 0 | 0 |
+
+Resolve the new no-prose rule inventory wording while keeping real Cursor rules in audit scope; the denylist is about untranslated host instructions, not suppressing legitimate files. Inspect the existing poteto-help fork and three-way merge before changing its URL wording. Keep no-prose/controller subject isolation and same-model comparisons; do not make a new always-on policy. The generator intentionally removes upstream disable-model-invocation on public skills, so explicit-only project wrappers and negative controls remain important. Any new scoped substitution must be added together with the full sync and validated by --check-rules, which rejects unmatched rules at the old pin. Statechart Lean scripts and the remaining changed paths were not checked in this partial preflight. This is not a dry-run of the full syncComponent, a generated-tree check or a version upgrade. The port pin remains 0.15.48.
+
+The draft PR's temporary CI preview runs the existing sync/generate in a disposable checkout and captures all repository diffs except the nested upstream clone. It does not push or release. Remove the preview before final integration.
 
 ## Acceptance and work split
 
 | Area | Authority / next gate |
 | --- | --- |
 | Official skills, no-prose, Eval | Community sync and generator; full 0.15.51 sync pending |
-| Codex CLI/VS Code and agy CLI | Existing native plugins/mappings; verify explicit opt-in, project isolation and existing provider settings |
+| Codex CLI/VS Code and agy CLI | Existing native mappings plus project-entry; actual host acceptance and global plugin collision checks pending |
 | Kilo/Vertex and agy VS Code | project-entry.mjs; actual picker, positive/negative invocation, model/permission and worktree checks pending |
-| Project pin/upgrade/rollback | Compare existing installer/bundle with former fork; no second generic installer; finish release-level verification and safe switching |
-| Resume and Autopilot | Existing port resume/checkpoint and no-merge workflows; re-run former C3 provider failure, independent review and handoff receipts |
+| Project pin/upgrade/rollback | Single-entry pinned pointer switch and rollback tested; packaged release parity and native installation integration pending |
+| Resume and Autopilot | Existing port resume/checkpoint and no-merge workflows; [opt-in recovery probe](aap-recovery-probe.md) ported, actual C3 client and handoff receipts pending |
 | AAP verify-aap and context audit | AAP only; switch controller pin after port acceptance, not before; keep deterministic AAP gates |
 
 No user config, global hooks, main branch, release or AAP deployment changed. Existing original-fork results are historical evidence only. No local upstream clone or Bun in this remote session: full sync remains blocked, not complete.

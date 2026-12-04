@@ -214,9 +214,10 @@ jobs:
           bun tools/sync.mjs pstack "$target" --dry-run 2>&1 | tee "$output/dry-run.txt"
           # Work only in the job's disposable checkout; no push or token write.
           capture() {
-            git add -N -- plugins/pstack tools/upstream.json
-            git diff --binary -- plugins/pstack tools/upstream.json > "$output/port.patch"
-            git diff --stat -- plugins/pstack tools/upstream.json > "$output/diff-stat.txt"
+            git add -N -- . ':(exclude)cursor-plugins'
+            git diff --binary HEAD -- . ':(exclude)cursor-plugins' > "$output/port.patch"
+            git diff --stat HEAD -- . ':(exclude)cursor-plugins' > "$output/diff-stat.txt"
+            git status --porcelain=v1 --untracked-files=all -- . ':(exclude)cursor-plugins' > "$output/status.txt"
           }
           trap capture EXIT
           bun tools/sync.mjs pstack "$target" 2>&1 | tee "$output/sync.txt"
