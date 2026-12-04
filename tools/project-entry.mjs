@@ -12,8 +12,9 @@ const paths = {
   antigravity: ".pstack-entry/antigravity/poteto-mode/SKILL.md",
   "antigravity-vscode": ".agent/skills/poteto-mode/SKILL.md",
 };
-const usage = "Usage: node tools/project-entry.mjs install|status|uninstall <codex|antigravity|antigravity-vscode|kilo> [worktree] | switch <client> <worktree> <previous-port-checkout> | resolve <revision> <worktree>";
-const gitRaw = (cwd, args) => execFileSync("git", ["--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 });
+const usage = "Usage: node tools/project-entry.mjs install|status|uninstall <codex|antigravity|antigravity-vscode|kilo> [worktree] | switch <client> <worktree> <previous-port-checkout> | resolve <client> <revision> <worktree>";
+const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+const gitRaw = (cwd, args) => execFileSync("git", ["--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", cwd, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024, env: gitEnv });
 const git = (cwd, args) => gitRaw(cwd, args).trim();
 const rootOf = cwd => realpathSync(git(cwd, ["rev-parse", "--show-toplevel"]));
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
@@ -63,7 +64,7 @@ function checkout(revision) {
 
 function entryText(client, project, revision, port = source) {
   if (/[\r\n\x00-\x1f]/.test(port + project)) fail("Unsupported path characters");
-  const command = ["node", join(port, "tools/project-entry.mjs"), "resolve", revision, project].map(quote).join(" ");
+  const command = ["node", join(port, "tools/project-entry.mjs"), "resolve", client, revision, project].map(quote).join(" ");
   const header = client === "kilo"
     ? "---\ndescription: Explicit P-stack workflow for this worktree\n---\n"
     : "---\nname: poteto-mode\ndescription: Explicit P-stack workflow for this worktree\ndisable-model-invocation: true\n---\n";
@@ -140,9 +141,16 @@ function withProjectLock(project, fn) {
 }
 
 function manage([action, client, cwd = ".", ...extra]) {
+  if (process.platform === "win32") fail("Project entries require a POSIX host");
   if (action === "resolve") {
-    if (extra.length || cwd === "." || rootOf(process.cwd()) !== realpathSync(cwd)) fail("Wrong project worktree");
-    return checkout(client);
+    if (!Object.hasOwn(paths, client) || extra.length !== 1 || !/^[0-9a-f]{40}$/.test(cwd)) fail(usage);
+    const project = rootOf(process.cwd());
+    if (project !== realpathSync(extra[0])) fail("Wrong project worktree");
+    if (stat(join(project, ".pstack-entry-lock"))) fail("Project registration is locked; retry after the operation completes");
+    const pin = checkout(cwd);
+    assertNoLocalCollision(project, client);
+    if (!inspect(project, registration(client, project, cwd)).every(e => e.exists)) fail("Project registration is not active");
+    return pin;
   }
   if (!["install", "status", "uninstall", "switch"].includes(action) || !Object.hasOwn(paths, client) || extra.length !== (action === "switch" ? 1 : 0) || cwd.startsWith("-")) fail(usage);
   const project = rootOf(cwd);

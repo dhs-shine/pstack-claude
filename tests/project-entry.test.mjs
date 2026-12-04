@@ -38,7 +38,7 @@ test("explicit entries are per-worktree, idempotent, and removable", () => fixtu
     assert.match(readFileSync(r.entry, "utf8"), /only on explicit invocation/);
     assert.equal(ok(target, "install", client).changed, false);
     assert.equal(ok(other, "status", client).installed, false);
-    assert.equal(ok(target, "resolve", r.revision, target).router, r.router);
+    assert.equal(ok(target, "resolve", client, r.revision, target).router, r.router);
     assert.equal(ok(target, "uninstall", client).changed, true);
     assert.equal(ok(target, "uninstall", client).changed, false);
   }
@@ -46,10 +46,10 @@ test("explicit entries are per-worktree, idempotent, and removable", () => fixtu
 
 test("refuses revision drift, source changes, and another worktree", () => fixture(({ target, other, router, ok, bad }) => {
   const r = ok(target, "install", "kilo");
-  assert.match(bad(other, "resolve", r.revision, target), /Wrong project/);
-  assert.match(bad(target, "resolve", "b".repeat(40), target), /revision differs/);
+  assert.match(bad(other, "resolve", "kilo", r.revision, target), /Wrong project/);
+  assert.match(bad(target, "resolve", "kilo", "b".repeat(40), target), /revision differs/);
   writeFileSync(router, "modified\n");
-  assert.match(bad(target, "resolve", r.revision, target), /modified or extra/);
+  assert.match(bad(target, "resolve", "kilo", r.revision, target), /modified or extra/);
 }));
 
 test("preserves user configuration and refuses redirected paths", () => fixture(({ target, other, ok, bad }) => {
@@ -69,13 +69,13 @@ test("checks committed bytes even when Git status hides a changed file", () => f
   git(source, "update-index", "--assume-unchanged", relative);
   writeFileSync(router, "hidden modification\n");
   assert.equal(git(source, "status", "--porcelain"), "");
-  assert.match(bad(target, "resolve", r.revision, target), /Modified workflow blob/);
+  assert.match(bad(target, "resolve", "kilo", r.revision, target), /Modified workflow blob/);
   git(source, "update-index", "--no-assume-unchanged", relative);
   writeFileSync(router, "# Router\n");
   git(source, "update-index", "--skip-worktree", relative);
   writeFileSync(router, "hidden sparse modification\n");
   assert.equal(git(source, "status", "--porcelain"), "");
-  assert.match(bad(target, "resolve", r.revision, target), /Modified workflow blob/);
+  assert.match(bad(target, "resolve", "kilo", r.revision, target), /Modified workflow blob/);
 }));
 
 test("rejects changed mode and redirected committed files even with hidden status", () => fixture(({ source, target, router, ok, bad }) => {
@@ -83,12 +83,12 @@ test("rejects changed mode and redirected committed files even with hidden statu
   const relative = "plugins/pstack/skills/poteto-mode/SKILL.md";
   git(source, "update-index", "--assume-unchanged", relative);
   chmodSync(router, 0o755);
-  assert.match(bad(target, "resolve", r.revision, target), /Modified or redirected workflow file/);
+  assert.match(bad(target, "resolve", "kilo", r.revision, target), /Modified or redirected workflow file/);
   unlinkSync(router);
   const replacement = join(source, "replacement");
   writeFileSync(replacement, "# Router\n");
   symlinkSync(replacement, router);
-  assert.match(bad(target, "resolve", r.revision, target), /Modified or redirected workflow file|modified or extra/);
+  assert.match(bad(target, "resolve", "kilo", r.revision, target), /Modified or redirected workflow file|modified or extra/);
 }));
 
 test("linked worktrees stay independent and a pinned revision can be restored", () => fixture(({ source, target, ok, bad }) => {
@@ -96,7 +96,7 @@ test("linked worktrees stay independent and a pinned revision can be restored", 
   git(target, "worktree", "add", "--detach", linked, "HEAD");
   const r = ok(target, "install", "kilo");
   assert.equal(ok(linked, "status", "kilo").installed, false);
-  assert.match(bad(linked, "resolve", r.revision, target), /Wrong project/);
+  assert.match(bad(linked, "resolve", "kilo", r.revision, target), /Wrong project/);
   const next = join(source, "..", "port-next");
   git(source, "worktree", "add", "--detach", next, "HEAD");
   const nextRouter = join(next, "plugins/pstack/skills/poteto-mode/SKILL.md");
@@ -159,4 +159,37 @@ test("switch and rollback replace only the pinned pointer and reject wrong owner
   assert.equal(ok(target, "switch", "codex", target, next).revision, first.revision);
   assert.equal(readFileSync(first.entry, "utf8"), previous);
   assert.equal(readFileSync(metadataPath, "utf8"), metadata);
+}));
+
+
+test("cached project entry stops resolving after uninstall or pin switch", () => fixture(({ source, target, ok, bad }) => {
+  const old = ok(target, "install", "kilo");
+  ok(target, "resolve", "kilo", old.revision, target);
+  ok(target, "uninstall", "kilo");
+  assert.match(bad(target, "resolve", "kilo", old.revision, target), /not active/);
+  ok(target, "install", "kilo");
+  const next = join(source, "..", "next-port");
+  git(source, "worktree", "add", "--detach", next, "HEAD");
+  writeFileSync(join(next, "plugins/pstack/skills/poteto-mode/SKILL.md"), "# New router\n");
+  git(next, "add", ".");
+  git(next, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "next");
+  const cli = join(next, "tools/project-entry.mjs");
+  const runNext = (...args) => spawnSync(process.execPath, [cli, ...args], { cwd: target, encoding: "utf8" });
+  const switched = runNext("switch", "kilo", target, source);
+  assert.equal(switched.status, 0, switched.stderr);
+  assert.match(bad(target, "resolve", "kilo", old.revision, target), /Existing configuration preserved/);
+  const revision = JSON.parse(switched.stdout).revision;
+  assert.equal(runNext("resolve", "kilo", revision, target).status, 0);
+  mkdirSync(join(target, ".pstack-entry-lock"));
+  assert.match(runNext("resolve", "kilo", revision, target).stderr, /registration is locked/);
+}));
+
+test("ignores inherited Git context overrides when finding source and target", () => fixture(({ source, target, other, ok }) => {
+  const r = ok(target, "install", "codex");
+  const cli = join(source, "tools/project-entry.mjs");
+  const child = spawnSync(process.execPath, [cli, "resolve", "codex", r.revision, target], {
+    cwd: target, encoding: "utf8", env: { ...process.env, GIT_DIR: join(other, ".git"), GIT_WORK_TREE: other, GIT_INDEX_FILE: join(other, ".git/index") },
+  });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(JSON.parse(child.stdout).revision, r.revision);
 }));
