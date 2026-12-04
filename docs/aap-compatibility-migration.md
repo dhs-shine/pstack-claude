@@ -107,3 +107,28 @@ The draft PR's temporary CI preview runs the existing sync/generate in a disposa
 | AAP verify-aap and context audit | AAP only; switch controller pin after port acceptance, not before; keep deterministic AAP gates |
 
 No user config, global hooks, main branch, release or AAP deployment changed. Existing original-fork results are historical evidence only. No local upstream clone or Bun in this remote session: full sync remains blocked, not complete.
+
+
+### Complete upstream tree delta and remaining local sync gates
+
+2026-12-04 static preflight, before any full synchronization. Community main was rechecked at `46aeee2de99972fe3ca6b977f9804c648e40d2e3`; it has not advanced beyond the 0.9.175 baseline. Compare the complete, non-truncated official Git trees at `ca782ed8b3c2c521cead8e1720d55c3a5dbf2347` (0.15.48) and `aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb` (0.15.51), including mode and blob identity. There are 554 → 643 upstream pstack files, 102 changed paths, 97 within the existing component exclude policy (89 added, 8 modified); 5 excluded documentation/manifest paths. This is complete tree metadata, not a full sync.
+
+| In-scope group | Paths | Bytes at new pin |
+| --- | ---: | ---: |
+| no-prose | 1 | 4,332 |
+| poteto-help | 2 | 19,820 |
+| poteto-mode Eval | 1 | 4,185 |
+| Statechart skill, reference and CLI/worker | 4 | 32,518 |
+| Lean implementation | 22 | 203,759 |
+| Statechart tests/corpus | 67 | 231,812 |
+
+In addition to the six earlier Markdown preflight files, apply the existing exact sync.mjs substitution and denylist functions to all 22 new Lean implementation files and the two modified Statechart CLI/worker files fetched at the target commit. The 24 paths have zero substitutions and zero denylist hits (V8 execution). The known two Markdown hits remain unresolved, not waived. The other 67 test/corpus paths are inventoried but not individually passed through substitution/denylist here. This scan precedes deriveSkill, three-way merge, filesystem and generated checks. No port pin or policy file was edited.
+
+**New sync-specific acceptance findings:**
+- `tools/generate.mjs::slashCommands` checks that every public skill appears once in the editorial table in `docs/reference.md`. New no-prose needs a reviewed row as part of the sync, not a premature row while the old skill tree is pinned. Review public skill metadata and explicit-only host behavior separately; generation deliberately strips disable-model-invocation.
+- Resolve the `.cursor/rules` inventory mention without losing the ability to audit actual Cursor files. Resolve the poteto-help URL in its declared fork with the existing three-way merge. Do not weaken the global denylist or add an unmatched rule at the old pin.
+- New `skills/statechart/scripts/lean/ir.ts` pins Lean v4.34.1. `run.ts` tries LEAN_SYSROOT, then matching lean/lake on PATH, then mise where/install using platform-specific checksum-pinned assets. This is not just a Markdown change: use a disposable checkout and an already approved local toolchain for live acceptance. Review the explicit installation permission and process environment, termination, replay/custom-extractor behavior before running arbitrary project inputs. Do not auto-install globally or invoke Lean merely to register P-stack. Preserve the existing TLA+ path. No Lean toolchain was installed here.
+
+**Execution order for the local operator:** work in a clean isolated worktree of this integration branch; confirm the intended HEAD, preserve the previous port. Fetch community upstream and use its accepted sync if available; otherwise run the existing `bun tools/sync.mjs pstack aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb --dry-run` and resolve all conflicts, denied tokens, undeclared/stale forks and new catalog entries using the existing rules. Run the real sync, not a manual pin bump, then the generator and rule checks documented above, full Bun suite, `node --test tests/project-entry.test.mjs`, `PSTACK_PACKAGE_FULL=1 node --test tests/project-package.test.mjs`, and `node tests/manual/codex-recovery-probe.mjs --self-test`. Check Statechart replay/corpus and approved-toolchain tests using their actual test commands after sync. Verify installed native clients separately (including explicit invocation, ordinary-request non-activation, worktree isolation, rollback, and actual recovery); the opt-in `--run-local-codex` probe is not run here.
+
+Keep the community port as orchestration authority. No new runner. Direct GitHub clone still fails DNS in the isolated environment and Bun is unavailable; full sync and real package/host tests remain local gates. No merge, deployment or release authorized.
