@@ -31,7 +31,7 @@ function fixture(fn) {
 }
 
 test("explicit entries are per-worktree, idempotent, and removable", () => fixture(({ target, other, ok }) => {
-  for (const client of ["kilo", "antigravity-vscode"]) {
+  for (const client of ["kilo", "antigravity-vscode", "codex", "antigravity"]) {
     assert.equal(ok(target, "status", client).installed, false);
     const r = ok(target, "install", client);
     assert.equal(r.changed, true);
@@ -112,4 +112,51 @@ test("linked worktrees stay independent and a pinned revision can be restored", 
   assert.notEqual(JSON.parse(installed.stdout).revision, r.revision);
   assert.equal(runNext("uninstall", "kilo").status, 0);
   assert.equal(ok(target, "install", "kilo").revision, r.revision);
+}));
+
+
+test("Codex metadata opts out of implicit invocation; AGY CLI manifest points only to local wrapper", () => fixture(({ target, ok }) => {
+  const codex = ok(target, "install", "codex");
+  assert.match(readFileSync(join(codex.entry, "../agents/openai.yaml"), "utf8"), /allow_implicit_invocation: false/);
+  const agy = ok(target, "install", "antigravity");
+  const manifest = JSON.parse(readFileSync(join(target, ".agents/skills.json"), "utf8"));
+  assert.deepEqual(manifest, { entries: [{ path: join(agy.entry, "..") }] });
+}));
+
+test("refuses competing, partial and locked registrations without overwriting", () => fixture(({ target, ok, bad }) => {
+  const agy = ok(target, "install", "antigravity");
+  assert.match(bad(target, "install", "antigravity-vscode"), /Competing project registration/);
+  ok(target, "uninstall", "antigravity");
+  writeFileSync(join(target, ".agents/skills.json"), '{"entries":[]}');
+  assert.match(bad(target, "install", "antigravity"), /Existing configuration preserved/);
+  assert.equal(readFileSync(join(target, ".agents/skills.json"), "utf8"), '{"entries":[]}');
+  const codex = ok(target, "install", "codex");
+  unlinkSync(join(codex.entry, "../agents/openai.yaml"));
+  assert.match(bad(target, "install", "codex"), /Partial registration/);
+  assert.match(bad(target, "uninstall", "codex"), /Partial registration/);
+  mkdirSync(join(target, ".pstack-entry-lock"));
+  assert.match(bad(target, "install", "kilo"), /registration is locked/);
+}));
+
+test("switch and rollback replace only the pinned pointer and reject wrong ownership", () => fixture(({ source, target, other, ok }) => {
+  const first = ok(target, "install", "codex");
+  const metadataPath = join(first.entry, "../agents/openai.yaml");
+  const metadata = readFileSync(metadataPath, "utf8");
+  const previous = readFileSync(first.entry, "utf8");
+  const next = join(source, "..", "next-port");
+  git(source, "worktree", "add", "--detach", next, "HEAD");
+  writeFileSync(join(next, "plugins/pstack/skills/poteto-mode/SKILL.md"), "# New router\n");
+  git(next, "add", ".");
+  git(next, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "next");
+  const cli = join(next, "tools/project-entry.mjs");
+  const runNext = (...args) => spawnSync(process.execPath, [cli, ...args], { cwd: target, encoding: "utf8" });
+  assert.equal(runNext("switch", "codex", target, other).status, 1);
+  assert.equal(readFileSync(first.entry, "utf8"), previous);
+  const switched = runNext("switch", "codex", target, source);
+  assert.equal(switched.status, 0, switched.stderr);
+  assert.notEqual(JSON.parse(switched.stdout).revision, first.revision);
+  assert.equal(readFileSync(metadataPath, "utf8"), metadata);
+  assert.equal(ok(target, "switch", "codex", target, next).revision, first.revision);
+  assert.equal(readFileSync(first.entry, "utf8"), previous);
+  assert.equal(readFileSync(metadataPath, "utf8"), metadata);
 }));
